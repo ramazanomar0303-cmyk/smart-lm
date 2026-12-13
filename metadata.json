@@ -1,0 +1,6 @@
+{
+  "name": "Smart-бақылау · 8-сынып информатика",
+  "description": "Үлгерімі төмен оқушыларға арналған ЖИ негізіндегі жеке оқу траекториясы: Python тренажері, ЖИ-көмекші, мұғалім аналитикасы.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
