@@ -984,48 +984,53 @@ function vTrainer(V: HTMLElement) {
 
       const cur = me();
       const m = Analytics.metrics(cur);
-      const res = await AI.askGemini({
-        message: q,
-        mode: "student",
-        history: S.miniChat,
-        context: {
-          activeTask: { id: task.id, obj: task.obj, level: task.level, title: task.title, prompt: task.prompt },
-          studentCode: codeEl.value.slice(0, 3000),
-          staticIssues: AI.analyze(codeEl.value, task).slice(0, 5),
-          lastResult: S.tr.lastResult
-            ? {
-                passed: S.tr.lastResult.passed,
-                category: S.tr.lastResult.category,
-                firstBad: S.tr.lastResult.firstBad,
-              }
-            : null,
-          studentProgress: {
-            code: cur.code,
-            level: cur.level,
-            solved: m.solved,
-            totalTasks: TASKS.length,
-            successRate: m.successRate,
-            topError: m.topError,
+      try {
+        const res = await AI.askGemini({
+          message: q,
+          mode: "student",
+          history: S.miniChat,
+          context: {
+            activeTask: { id: task.id, obj: task.obj, level: task.level, title: task.title, prompt: task.prompt },
+            studentCode: codeEl.value.slice(0, 3000),
+            staticIssues: AI.analyze(codeEl.value, task).slice(0, 5),
+            lastResult: S.tr.lastResult
+              ? {
+                  passed: S.tr.lastResult.passed,
+                  category: S.tr.lastResult.category,
+                  firstBad: S.tr.lastResult.firstBad,
+                }
+              : null,
+            studentProgress: {
+              code: cur.code,
+              level: cur.level,
+              solved: m.solved,
+              totalTasks: TASKS.length,
+              successRate: m.successRate,
+              topError: m.topError,
+            },
+            hintStep: S.tr.hintStep,
           },
-          hintStep: S.tr.hintStep,
-        },
-      });
+        });
 
-      const typingEl = document.getElementById(typingId);
-      if (res.ok) {
-        S.miniChat = [...S.miniChat, { role: "user" as const, text: q }, { role: "model" as const, text: res.text }].slice(-12);
-        cur.chats = (cur.chats || 0) + 1;
-        cur.lastActive = Date.now();
-        Store.save();
-        if (typingEl) typingEl.outerHTML = `<div class="msg bot" style="max-width:100%;margin:6px 0">${res.html}</div>`;
-      } else {
-        if (typingEl) typingEl.outerHTML = `<div class="banner bad" style="margin:6px 0">${esc(res.error)}</div>`;
+        const typingEl = document.getElementById(typingId);
+        if (res.ok) {
+          S.miniChat = [...S.miniChat, { role: "user" as const, text: q }, { role: "model" as const, text: res.text }].slice(-12);
+          cur.chats = (cur.chats || 0) + 1;
+          cur.lastActive = Date.now();
+          Store.save();
+          if (typingEl) typingEl.outerHTML = `<div class="msg bot" style="max-width:100%;margin:6px 0">${res.html}</div>`;
+        } else {
+          if (typingEl) typingEl.outerHTML = `<div class="banner bad" style="margin:6px 0">${esc(res.error)}</div>`;
+        }
+      } catch {
+        const typingEl = document.getElementById(typingId);
+        if (typingEl) typingEl.outerHTML = `<div class="banner bad" style="margin:6px 0">Күтпеген қате орын алды. Қайталап көріңіз.</div>`;
+      } finally {
+        miniBusy = false;
+        inp.disabled = false;
+        if (btn) btn.disabled = false;
+        inp.focus();
       }
-
-      miniBusy = false;
-      inp.disabled = false;
-      if (btn) btn.disabled = false;
-      inp.focus();
     };
   }
   if (S.tr.lastResult) showResult(S.tr.lastResult, task);
@@ -1121,28 +1126,34 @@ function vStudentAI(V: HTMLElement) {
       log.scrollTop = log.scrollHeight;
 
       const cur = me();
-      const res = await AI.askGemini({
-        message: q,
-        mode: "student",
-        history,
-        context: buildStudentAiContext(cur),
-      });
+      try {
+        const res = await AI.askGemini({
+          message: q,
+          mode: "student",
+          history,
+          context: buildStudentAiContext(cur),
+        });
 
-      $("#typing")?.remove();
-      if (res.ok) {
-        cur.chats = (cur.chats || 0) + 1;
-        cur.lastActive = Date.now();
-        Store.save();
-        S.chat.push({ me: false, text: res.text, html: res.html });
-        log.insertAdjacentHTML("beforeend", `<div class="msg bot">${res.html}</div>`);
-      } else {
-        log.insertAdjacentHTML("beforeend", `<div class="msg bot"><div class="banner bad" style="margin:0">${esc(res.error)}</div></div>`);
+        $("#typing")?.remove();
+        if (res.ok) {
+          cur.chats = (cur.chats || 0) + 1;
+          cur.lastActive = Date.now();
+          Store.save();
+          S.chat.push({ me: false, text: res.text, html: res.html });
+          log.insertAdjacentHTML("beforeend", `<div class="msg bot">${res.html}</div>`);
+        } else {
+          log.insertAdjacentHTML("beforeend", `<div class="msg bot"><div class="banner bad" style="margin:0">${esc(res.error)}</div></div>`);
+        }
+      } catch {
+        $("#typing")?.remove();
+        log.insertAdjacentHTML("beforeend", `<div class="msg bot"><div class="banner bad" style="margin:0">Күтпеген қате орын алды. Қайталап көріңіз.</div></div>`);
+      } finally {
+        log.scrollTop = log.scrollHeight;
+        busy = false;
+        chatInput.disabled = false;
+        if (btn) btn.disabled = false;
+        chatInput.focus();
       }
-      log.scrollTop = log.scrollHeight;
-      busy = false;
-      chatInput.disabled = false;
-      if (btn) btn.disabled = false;
-      chatInput.focus();
     };
     chatInput.focus();
   }
@@ -1741,25 +1752,31 @@ function vTeacherAI(V: HTMLElement) {
       log.insertAdjacentHTML("beforeend", `<div class="msg me">${esc(q)}</div><div class="typing" id="tTyping">ЖИ талдауда…</div>`);
       log.scrollTop = log.scrollHeight;
 
-      const res = await AI.askGemini({
-        message: q,
-        mode: "teacher",
-        history,
-        context: buildTeacherAiContext(),
-      });
+      try {
+        const res = await AI.askGemini({
+          message: q,
+          mode: "teacher",
+          history,
+          context: buildTeacherAiContext(),
+        });
 
-      $("#tTyping")?.remove();
-      if (res.ok) {
-        S.tchat.push({ me: false, text: res.text, html: res.html });
-        log.insertAdjacentHTML("beforeend", `<div class="msg bot">${res.html}</div>`);
-      } else {
-        log.insertAdjacentHTML("beforeend", `<div class="msg bot"><div class="banner bad" style="margin:0">${esc(res.error)}</div></div>`);
+        $("#tTyping")?.remove();
+        if (res.ok) {
+          S.tchat.push({ me: false, text: res.text, html: res.html });
+          log.insertAdjacentHTML("beforeend", `<div class="msg bot">${res.html}</div>`);
+        } else {
+          log.insertAdjacentHTML("beforeend", `<div class="msg bot"><div class="banner bad" style="margin:0">${esc(res.error)}</div></div>`);
+        }
+      } catch {
+        $("#tTyping")?.remove();
+        log.insertAdjacentHTML("beforeend", `<div class="msg bot"><div class="banner bad" style="margin:0">Күтпеген қате орын алды. Қайталап көріңіз.</div></div>`);
+      } finally {
+        log.scrollTop = log.scrollHeight;
+        busy = false;
+        chatInput.disabled = false;
+        if (btn) btn.disabled = false;
+        chatInput.focus();
       }
-      log.scrollTop = log.scrollHeight;
-      busy = false;
-      chatInput.disabled = false;
-      if (btn) btn.disabled = false;
-      chatInput.focus();
     };
     chatInput.focus();
   }

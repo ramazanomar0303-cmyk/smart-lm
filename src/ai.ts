@@ -764,11 +764,14 @@ export type GeminiChatResult =
   | { ok: false; error: string };
 
 async function askGemini(params: GeminiChatParams): Promise<GeminiChatResult> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 30000);
   try {
     const res = await fetch("/api/assistant/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(params),
+      signal: ctrl.signal,
     });
     let data: { reply?: string; error?: string } | null = null;
     try {
@@ -787,11 +790,19 @@ async function askGemini(params: GeminiChatParams): Promise<GeminiChatResult> {
       text: data.reply,
       html: markdownToSafeHtml(data.reply),
     };
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      return {
+        ok: false,
+        error: "Серверден жауап күту уақыты асып кетті (30 сек). Қайталап көріңіз.",
+      };
+    }
     return {
       ok: false,
       error: "Серверге қосылу мүмкін болмады. Интернет байланысын тексеріңіз.",
     };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

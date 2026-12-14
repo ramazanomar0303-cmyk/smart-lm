@@ -7,7 +7,7 @@ import { GoogleGenAI } from "@google/genai";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
-const MODEL = "gemini-4-hydrogen";
+const MODEL = "gemini-3.5-flash-lite";
 
 interface HistoryTurn {
   role: "user" | "model";
@@ -27,6 +27,7 @@ function getAiClient(): GoogleGenAI | null {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
+      timeout: 25000,
       headers: {
         "User-Agent": "aistudio-build",
       },
@@ -66,7 +67,7 @@ function buildSystemInstruction(mode: "student" | "teacher", contextRaw: unknown
       "2) Кез келген мектеп пәні (информатика, математика, физика, химия, биология, тарих, география, қазақ тілі мен әдебиеті, ағылшын тілі және т.б.) бойынша сабақ жоспары, БЖБ/ТЖБ тапсырмалары, сараланған оқыту әдістері және пәндік сұрақтарға кәсіби әдістемелік көмек көрсету.",
       "Жауап беру ережелері:",
       "- Қолданушы сұраған тілде (негізінен сауатты, табиғи қазақ тілінде) жауап бер.",
-      "- Жауапты құрылымды етіп жаз: тақырыпшалар, тармақталған тізімдер және нақты мысалдар қолдан.",
+      "- Жауапты нақты, ықшам әрі құрылымды етіп жаз: тақырыпшалар, тармақталған тізімдер және нақты мысалдар қолдан.",
       "- Контекстте бар оқушы кодтарын, баллдар мен пайыздарды дәл келтір; жоқ деректі ойдан шығарма.",
       ctxText ? `Ағымдағы платформа контексті (JSON): ${ctxText}` : "",
     ]
@@ -116,10 +117,32 @@ function classifyGeminiError(err: unknown): { status: number; message: string } 
       message: `Модель табылмады (${MODEL}). Сервер конфигурациясын тексеріңіз.`,
     };
   }
+  if (lower.includes("timeout") || lower.includes("aborted")) {
+    return {
+      status: 504,
+      message: "ЖИ серверінің жауап беру уақыты асып кетті. Сұрақты қысқарақ етіп қайта жіберіп көріңіз.",
+    };
+  }
   return {
     status: 502,
-    message: "ЖИ қызметіне қосылу кезінде қате орын алды. Кейінірек қайталап көріңіз.",
+    message: "ЖИ қызметіне қосылу кезінде қате орын алды. API кілтін және интернет байланысын тексеріп, қайталап көріңіз.",
   };
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Request timeout")), ms);
+    promise.then(
+      val => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      err => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 }
 
 async function generateWithRetry(
@@ -128,24 +151,27 @@ async function generateWithRetry(
   systemInstruction: string
 ): Promise<string> {
   let lastErr: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const response = await ai.models.generateContent({
-        model: MODEL,
-        contents,
-        config: {
-          systemInstruction,
-        },
-      });
+      const response = await withTimeout(
+        ai.models.generateContent({
+          model: MODEL,
+          contents,
+          config: {
+            systemInstruction,
+          },
+        }),
+        25000
+      );
       const text = (response.text || "").trim();
       if (!text) throw new Error("Empty model response");
       return text;
     } catch (err) {
       lastErr = err;
       const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
-      const transient = msg.includes("503") || msg.includes("500") || msg.includes("timeout") || msg.includes("unavailable") || msg.includes("fetch failed");
-      if (!transient || attempt === 2) break;
-      await new Promise(r => setTimeout(r, 400 * Math.pow(2, attempt)));
+      const transient = msg.includes("503") || msg.includes("500") || msg.includes("unavailable") || msg.includes("fetch failed");
+      if (!transient || attempt === 1) break;
+      await new Promise(r => setTimeout(r, 500));
     }
   }
   throw lastErr;
